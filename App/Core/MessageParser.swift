@@ -521,7 +521,10 @@ enum MessageParser {
         })
         p.append(Pattern(name: "broker-balance", rx: Rx(#"^([A-Z0-9 .&]+?) on (\d{2}-\d{2}-\d{4}) reported your Fund bal Rs\.?\s?"# + SAMT + #" & Securities bal "# + SAMT)) { g, m, _, _ in
             guard let fund = amount(g[3]), let sec = amount(g[4]) else { return nil }
-            return [.brokerBalance(broker: brokerName(g[1] ?? ""), fund: fund, securities: sec, asOf: parseDate(g[2]) ?? m.date)]
+            // The figure is the balance at the end of that day (like the bank's "as on" balance).
+            let day = parseDate(g[2]) ?? m.date
+            let asOf = Cal.cal.date(bySettingHour: 23, minute: 59, second: 0, of: day) ?? day
+            return [.brokerBalance(broker: brokerName(g[1] ?? ""), fund: fund, securities: sec, asOf: asOf)]
         })
         p.append(Pattern(name: "bse-trade", rx: Rx(#"BSE Trade Confirmation Client Code (\S+) - Broker (\d+) - EQ Value Rs\.?\s?"# + A + #" - FNO Value Rs\.?\s?"# + A + #" - Currency Value Rs\.?\s?"# + A + #" - Dated (\d{2}-\d{2}-\d{4})"#)) { g, m, _, _ in
             let d = parseDate(g[6]) ?? m.date

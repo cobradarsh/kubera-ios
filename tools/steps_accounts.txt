@@ -1,0 +1,22 @@
+# Kubera: accounts on Net Worth. What each balance is made of, an account's editor and the add sheet (nothing is saved).
+diag state
+diag tab?name=networth
+sleep 3
+snap networth 2
+diag account?name=Dhan
+sleep 3
+snap account-edit 2
+diag dismiss
+sleep 2
+diag account
+sleep 3
+snap account-add 2
+diag dismiss
+sleep 2
+diag tab?name=invest
+sleep 3
+snap invest 2
+diag tab?name=expenses
+sleep 2
+snap expenses 2
+log 40

@@ -265,6 +265,9 @@ struct AccountBalance: Identifiable, Codable, Hashable {
         if let l = last4 { return "\(institution) ••\(l)" }
         return institution
     }
+
+    /// Added by hand and not yet seen in any balance message.
+    var handAdded: Bool { !history.isEmpty && history.allSatisfy { $0.typed == true } }
 }
 
 struct BalancePoint: Codable, Hashable {

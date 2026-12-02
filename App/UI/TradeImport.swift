@@ -352,5 +352,5 @@ struct HolidaysView: View {
 
 enum Brokers {
     /// Brokers the pickers offer.
-    static let all = ["Dhan", "Kite", "Kotak Neo", "Upstox", "Groww", "Angel One", "ICICI Direct", "Fyers", "5paisa", "Other"]
+    static let all = Ledger.tradingNames + ["Other"]
 }

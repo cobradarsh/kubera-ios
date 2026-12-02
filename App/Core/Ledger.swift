@@ -30,6 +30,8 @@ struct LedgerState: Codable {
     var lastScreenshotScan: Date?
     var seenAssets: [String] = []
     var ignoredCount: Int = 0
+    /// Accounts you removed and when, so their older balance messages (read again) do not bring them back.
+    var removedAccounts: [String: Date] = [:]
     /// Saved entries that could not be read when loading (not saved): the loader keeps a copy of the file then.
     var droppedOnLoad = 0
 
@@ -37,7 +39,8 @@ struct LedgerState: Codable {
 
     private enum CodingKeys: String, CodingKey {
         case version, txns, rules, balances, turnovers, mandates, loans, trades, manual, snapshots, customCategories, budgets,
-             userHolidays, lastSMSRowID, inboxOffsets, mailUIDValidity, mailHighestUID, lastScreenshotScan, seenAssets, ignoredCount
+             userHolidays, lastSMSRowID, inboxOffsets, mailUIDValidity, mailHighestUID, lastScreenshotScan, seenAssets, ignoredCount,
+             removedAccounts
     }
 
     // Each list is read entry by entry: one damaged entry is left out instead of the whole file failing.
@@ -64,6 +67,7 @@ struct LedgerState: Codable {
         lastScreenshotScan = try? c.decodeIfPresent(Date.self, forKey: .lastScreenshotScan)
         seenAssets = c.lossyList(.seenAssets, dropped: &dropped)
         ignoredCount = (try? c.decodeIfPresent(Int.self, forKey: .ignoredCount)) ?? 0
+        removedAccounts = c.lossyMap(.removedAccounts, dropped: &dropped)
         droppedOnLoad = dropped
     }
 }
@@ -458,17 +462,81 @@ struct Ledger {
         kind == .broker ? "broker|\(institution)" : "\(institution)|\(last4 ?? "-")"
     }
 
+    /// The names a day's P&L is saved under (the pickers add "Other").
+    static let tradingNames = ["Dhan", "Kite", "Kotak Neo", "Upstox", "Groww", "Angel One", "ICICI Direct", "Fyers", "5paisa"]
+
+    /// A bank's name as messages give it when it is a known one ("hdfc bank" -> "HDFC Bank", "State Bank of India" -> "SBI").
+    static func bankName(_ typed: String) -> String {
+        MessageParser.institution(code: nil, text: typed) ?? typed
+    }
+
+    /// A bank's name without capitals and filler words: "HDFC", "Hdfc bank" and "HDFC Bank" are one bank.
+    static func bankKey(_ name: String) -> String {
+        let fillers: Set<String> = ["bank", "the", "ltd", "limited"]
+        return bankName(name).lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+            .filter { !fillers.contains($0) }.joined(separator: " ")
+    }
+
+    static func sameBank(_ a: String, _ b: String) -> Bool {
+        let x = bankKey(a), y = bankKey(b)
+        return !x.isEmpty && !y.isEmpty && (x == y || x.hasPrefix(y + " ") || y.hasPrefix(x + " "))
+    }
+
+    /// Account digits agree when either is missing or one ends with the other ("234" and "1234").
+    static func sameDigits(_ a: String?, _ b: String?) -> Bool {
+        guard let a = a, let b = b, !a.isEmpty, !b.isEmpty else { return true }
+        return a.hasSuffix(b) || b.hasSuffix(a)
+    }
+
+    /// The listed account these details name: the same id, the same broker under another of its names, or the same
+    /// bank and digits written another way. With `handAddedOnly`, an account that messages listed is found only by
+    /// its exact id, so two accounts at one bank stay two.
+    func listedAccount(institution: String, last4: String?, kind: AccountKind, handAddedOnly: Bool) -> AccountBalance? {
+        if let exact = state.balances[Ledger.accountID(institution: institution, last4: last4, kind: kind)] { return exact }
+        let candidates = state.balances.values.filter { $0.kind == kind && (!handAddedOnly || $0.handAdded) }.sorted { $0.id < $1.id }
+        if kind == .broker {
+            let key = Ledger.brokerKey(institution)
+            return candidates.first { Ledger.brokerKey($0.institution) == key }
+        }
+        return candidates.first { Ledger.sameBank($0.institution, institution) && Ledger.sameDigits($0.last4, last4) }
+    }
+
     /// A balance read from a message. The newest figure by its own date is the account's balance, so one you typed
     /// after that date stays.
     mutating func updateBalance(institution: String, last4: String?, kind: AccountKind, amount: Double, asOf: Date) {
         let id = Ledger.accountID(institution: institution, last4: last4, kind: kind)
+        // An account you removed: its older messages (read again) do not bring it back, a newer one does.
+        if let gone = state.removedAccounts[id] {
+            if asOf <= gone { return }
+            state.removedAccounts[id] = nil
+        }
+        // An account you added by hand under a looser name ("hdfc", no digits) is this one: it takes the message's
+        // name and digits instead of a second account appearing. A trading account is one per broker.
+        if state.balances[id] == nil,
+           let old = listedAccount(institution: institution, last4: last4, kind: kind, handAddedOnly: kind != .broker), old.id != id {
+            var moved = old
+            state.balances[old.id] = nil
+            moved.id = id
+            moved.institution = institution
+            moved.last4 = last4
+            state.balances[id] = moved
+        }
+        let isNew = state.balances[id] == nil
         var b = state.balances[id] ?? AccountBalance(id: id, institution: institution, last4: last4, kind: kind, balance: amount, asOf: asOf)
-        if !b.history.contains(where: { abs($0.date.timeIntervalSince(asOf)) < 60 && abs($0.balance - amount) < 0.01 }) {
+        // The same message read again is not a new point (a trading account's is known by its day: older versions
+        // stamped it at 00:00, now it is the end of the day).
+        let known = b.history.contains { p in
+            if p.typed == true || abs(p.balance - amount) >= 0.01 { return false }
+            if abs(p.date.timeIntervalSince(asOf)) < 60 { return true }
+            return kind == .broker && Cal.sameDay(p.date, asOf)
+        }
+        if !known {
             b.history.append(BalancePoint(date: asOf, balance: amount))
             b.history.sort { $0.date < $1.date }
             if b.history.count > 400 { b.history.removeFirst(b.history.count - 400) }
         }
-        if asOf >= b.asOf || state.balances[id] == nil {
+        // A message read again never undoes a figure typed since it first came.
+        if isNew || (asOf >= b.asOf && (!known || !b.typed)) {
             b.balance = amount
             b.asOf = asOf
             b.typed = false
@@ -494,17 +562,23 @@ struct Ledger {
         state.balances[id] = b
     }
 
-    /// An account added by hand. False when it is already listed.
+    /// An account added by hand, under the name messages use for it when that is known. False when it is already
+    /// listed, also under another form of its name.
     mutating func addAccount(institution: String, last4: String?, kind: AccountKind, nickname: String?, amount: Double, now: Date = Date()) -> Bool {
-        let id = Ledger.accountID(institution: institution, last4: last4, kind: kind)
-        guard state.balances[id] == nil else { return false }
-        state.balances[id] = AccountBalance(id: id, institution: institution, last4: last4, kind: kind, balance: amount, asOf: now,
+        let typedName = institution.trimmed
+        let name = kind == .broker ? (MessageParser.isBroker(typedName) ? MessageParser.brokerName(typedName) : typedName) : Ledger.bankName(typedName)
+        guard !name.isEmpty, listedAccount(institution: name, last4: last4, kind: kind, handAddedOnly: false) == nil else { return false }
+        let id = Ledger.accountID(institution: name, last4: last4, kind: kind)
+        state.removedAccounts[id] = nil
+        state.balances[id] = AccountBalance(id: id, institution: name, last4: last4, kind: kind, balance: amount, asOf: now,
                                             nickname: nickname, history: [BalancePoint(date: now, balance: amount, typed: true)], typed: true)
         return true
     }
 
-    mutating func removeAccount(id: String) {
+    mutating func removeAccount(id: String, now: Date = Date()) {
+        guard state.balances[id] != nil else { return }
         state.balances[id] = nil
+        state.removedAccounts[id] = now
     }
 
     /// One key per broker, whichever name it goes by: the names a day's P&L is saved under ("Kite", "Kotak Neo") and
@@ -527,6 +601,8 @@ struct Ledger {
         }
     }
 
+    private static let namedBrokerKeys = Set(tradingNames.map { brokerKey($0) })
+
     /// What a trading account's balance is made of: the last figure a message reported or you typed, and what has
     /// moved it since.
     struct Flow {
@@ -541,14 +617,11 @@ struct Ledger {
         var days = 0
         /// Days with exchange turnover since then and no P&L saved: they are not in the figure.
         var missingDays = 0
-
-        /// A broker cannot pay out more than the account holds. When the saved figures say it did, a day's P&L is
-        /// missing, and the payouts count only down to zero.
-        var now: Double {
-            let before = base + added + pnl
-            return before - min(paidOut, max(before, 0))
-        }
-        var short: Bool { paidOut > max(base + added + pnl, 0) + 0.5 }
+        /// The balance after all of that, taken in date order.
+        var now = 0.0
+        /// A payout was more than the account held by these figures, so an earlier day's P&L is missing. A broker
+        /// cannot pay out more than the account holds: that payout counts only down to zero.
+        var short = false
         var moved: Bool { transfers > 0 || days > 0 }
     }
 
@@ -571,32 +644,74 @@ struct Ledger {
         let open = Cal.cal.date(bySettingHour: 9, minute: 15, second: 0, of: baseDay) ?? baseDay
         let pnlFrom = f.typed && f.baseDate < open ? baseDay : nextDay
         let key = Ledger.brokerKey(b.institution)
+        let day36: TimeInterval = 36 * 3600
 
-        for t in state.txns where t.category == Category.investments && !t.isDuplicate && !t.excluded && t.date >= moneyFrom {
+        struct Step {
+            var date: Date
+            var amount: Double
+            var payout: Bool
+        }
+        var steps: [Step] = []
+
+        // Money sent and paid back: Investments records that name this broker.
+        var nearby: [Txn] = []
+        for t in state.txns where t.date >= moneyFrom.addingTimeInterval(-day36) && t.category == Category.investments && !t.isDuplicate && !t.excluded {
+            if let e = end, t.date > e.addingTimeInterval(day36) { continue }
+            if Ledger.brokerKey(t.counterparty) == key { nearby.append(t) }
+        }
+        // A broker app's notice and the bank's own message for one transfer can come too far apart to have been
+        // linked as one: the bank's is the record.
+        func bankToldIt(_ t: Txn) -> Bool {
+            nearby.contains { o in
+                if !o.isPrimary || o.direction != t.direction { return false }
+                return abs(o.amount - t.amount) < 0.01 && abs(o.date.timeIntervalSince(t.date)) <= day36
+            }
+        }
+        for t in nearby where t.date >= moneyFrom {
             if let e = end, t.date > e { continue }
-            guard Ledger.brokerKey(t.counterparty) == key else { continue }
+            if !t.isPrimary && bankToldIt(t) { continue }
             if t.direction == .debit { f.added += t.amount } else { f.paidOut += t.amount }
             f.transfers += 1
+            steps.append(Step(date: t.date, amount: t.amount, payout: t.direction == .credit))
         }
-        // A day's result is in the balance once that day is over (or now, for today's).
-        func counts(_ day: Date) -> Bool {
-            guard day >= pnlFrom else { return false }
-            if let e = end, Cal.addDays(1, to: day) > e { return false }
-            return true
+
+        // Saved days. Days saved as "Other" belong to the one trading account that has no name in the pickers.
+        var takesOther = false
+        if !Ledger.namedBrokerKeys.contains(key) {
+            takesOther = state.balances.values.filter { $0.kind == .broker && !Ledger.namedBrokerKeys.contains(Ledger.brokerKey($0.institution)) }.count == 1
         }
-        var saved = Set<String>()
-        for d in state.trades.values {
-            let day = Cal.startOfDay(d.date)
-            guard counts(day) else { continue }
-            saved.insert(Cal.dayKey(day))
-            guard Ledger.brokerKey(d.broker) == key else { continue }
+        func mine(_ d: TradeDay) -> Bool { (takesOther && d.broker == "Other") || Ledger.brokerKey(d.broker) == key }
+        var saved = Set<Date>()
+        for d in state.trades.values where d.date >= pnlFrom {
+            // A day's result is in the balance once that day is over (or now, for today's).
+            let dayEnd = Cal.addDays(1, to: d.date)
+            if let e = end, dayEnd > e { continue }
+            saved.insert(Cal.startOfDay(d.date))
+            guard mine(d) else { continue }
             f.pnl += d.net
             f.days += 1
+            steps.append(Step(date: dayEnd.addingTimeInterval(-1), amount: d.net, payout: false))
         }
+
+        // In date order, a payout takes at most what the account holds at that moment.
+        steps.sort { $0.date < $1.date }
+        var running = f.base
+        for s in steps {
+            if s.payout {
+                let take = min(s.amount, max(running, 0))
+                if take < s.amount - 0.5 { f.short = true }
+                running -= take
+            } else {
+                running += s.amount
+            }
+        }
+        f.now = running
+
         // Turnover messages do not name the broker, so days without a saved P&L are only held against an account
-        // that has days saved at all.
-        if state.trades.values.contains(where: { Ledger.brokerKey($0.broker) == key }) {
-            let traded = Set(state.turnovers.values.map { Cal.startOfDay($0.date) }.filter { counts($0) }.map { Cal.dayKey($0) })
+        // that has days saved at all. Only today's figure needs it.
+        if end == nil, f.days > 0 || state.trades.values.contains(where: { mine($0) }) {
+            var traded = Set<Date>()
+            for t in state.turnovers.values where t.date >= pnlFrom { traded.insert(Cal.startOfDay(t.date)) }
             f.missingDays = traded.subtracting(saved).count
         }
         return f
@@ -605,12 +720,12 @@ struct Ledger {
     /// Brokers that have days of P&L saved but no account listed, by the name the days were saved under: their
     /// results are in no balance until an account is added.
     var brokersWithoutAccount: [String] {
-        let listed = Set(state.balances.values.filter { $0.kind == .broker }.map { Ledger.brokerKey($0.institution) })
-        var names: [String] = []
-        for d in state.trades.values.sorted(by: { $0.date > $1.date }) where d.broker != "Other" {
-            if !listed.contains(Ledger.brokerKey(d.broker)) && !names.contains(d.broker) { names.append(d.broker) }
+        let brokers = state.balances.values.filter { $0.kind == .broker }.map { Ledger.brokerKey($0.institution) }
+        let listed = Set(brokers)
+        let hasUnnamed = brokers.contains { !Ledger.namedBrokerKeys.contains($0) }
+        return Set(state.trades.values.map { $0.broker }).sorted().filter { name in
+            name == "Other" ? !hasUnnamed : !listed.contains(Ledger.brokerKey(name))
         }
-        return names
     }
 
     /// What the account holds now, or held on `date`: its last reported or typed balance, plus (for a trading

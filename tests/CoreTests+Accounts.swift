@@ -122,6 +122,88 @@ extension CoreTests {
         p.upsertTrade(day(11, 23, "Kotak Neo", 3000))
         check(p.value(p.state.balances["broker|Kotak Securities"]!) == 500, "\"Kotak Neo\" days belong to the Kotak Securities account (\(p.value(p.state.balances["broker|Kotak Securities"]!) ?? 0))")
 
+        // In date order: a payout that was cut does not eat the next deposit, and a loss after a payout shows as owed.
+        var o = Ledger(state: LedgerState(), db: db)
+        o.updateBalance(institution: "Groww", last4: nil, kind: .broker, amount: 1000, asOf: at(11, 21))
+        o.state.txns = [move("o1", .credit, 5000, at(11, 24, 10, 0), "Groww"), move("o2", .debit, 100000, at(11, 25, 10, 0), "Groww")]
+        let og = o.flow(o.state.balances["broker|Groww"]!)
+        check(og?.now == 100000 && og?.short == true, "a payout cut to zero does not eat the next deposit (\(og?.now ?? -1))")
+        o.updateBalance(institution: "Upstox", last4: nil, kind: .broker, amount: 100000, asOf: at(11, 21))
+        o.state.txns.append(move("o3", .credit, 80000, at(11, 23, 10, 0), "Upstox"))
+        o.upsertTrade(day(11, 24, "Upstox", -30000))
+        let ou = o.flow(o.state.balances["broker|Upstox"]!)
+        check(ou?.now == -10000 && ou?.short == false && o.netWorth().liabilities == 10000, "a loss after a payout leaves money owed (\(ou?.now ?? 0))")
+
+        // One transfer told twice (the broker app's notice and the bank's message, too far apart to be linked) counts once.
+        var rpt = Ledger(state: LedgerState(), db: db)
+        rpt.updateBalance(institution: "Zerodha", last4: nil, kind: .broker, amount: 400000, asOf: at(11, 28))
+        var notice = move("r1", .credit, 50000, at(12, 1, 20, 30), "Zerodha")
+        notice.isPrimary = false
+        var lone = move("r3", .debit, 7000, at(12, 3, 9, 0), "Zerodha")
+        lone.isPrimary = false
+        rpt.state.txns = [notice, move("r2", .credit, 50000, at(12, 2, 8, 10), "Zerodha"), lone]
+        let rz = rpt.flow(rpt.state.balances["broker|Zerodha"]!)
+        check(rz?.paidOut == 50000 && rz?.added == 7000 && rz?.now == 357000, "a transfer told twice counts once; one told only by the app still counts (\(rz?.now ?? 0))")
+
+        // The exchange's figure for a day is the end of that day: it replaces a balance typed earlier that day, and
+        // the same message read again later does not undo a newer typed figure.
+        if case .brokerBalance(_, _, _, let stamp) = MessageParser.parse(msg("ZERODHABROKINGLTD on 14-03-2026 reported your Fund bal Rs.1000.000 & Securities bal 0.000. This excludes your Bank, DP & PMS bal with the broker-NSE", sender: "JX-NSESMS-S(smsft)")).first ?? .ignored("") {
+            check(Cal.dayKey(stamp) == "2026-03-14" && Cal.hour(stamp) == 23, "the exchange's balance is stamped at the end of its day")
+        } else {
+            check(false, "the exchange's balance message parses")
+        }
+        var sd = Ledger(state: LedgerState(), db: db)
+        sd.updateBalance(institution: "Dhan", last4: nil, kind: .broker, amount: 100000, asOf: at(11, 21, 23, 59))
+        sd.editAccount(id: "broker|Dhan", nickname: nil, include: true, follow: true, typed: 300000, now: at(11, 30, 11, 0))
+        sd.updateBalance(institution: "Dhan", last4: nil, kind: .broker, amount: 280000, asOf: at(11, 30, 23, 59))
+        check(sd.state.balances["broker|Dhan"]?.balance == 280000 && sd.state.balances["broker|Dhan"]?.typed == false, "the exchange's figure for a day replaces one typed that morning")
+        sd.editAccount(id: "broker|Dhan", nickname: nil, include: true, follow: true, typed: 290000, now: at(11, 30, 12, 0))
+        sd.updateBalance(institution: "Dhan", last4: nil, kind: .broker, amount: 280000, asOf: at(11, 30, 23, 59))
+        sd.updateBalance(institution: "Dhan", last4: nil, kind: .broker, amount: 280000, asOf: at(11, 30))
+        let sdh = sd.state.balances["broker|Dhan"]
+        check(sdh?.balance == 290000 && sdh?.typed == true && sdh?.history.count == 4, "the same message read again does not undo a figure typed since (\(sdh?.history.count ?? 0) points)")
+
+        // A bank account added by hand becomes the account its first balance message names: one row, counted once.
+        var ad = Ledger(state: LedgerState(), db: db)
+        check(ad.addAccount(institution: "axis", last4: nil, kind: .savings, nickname: nil, amount: 40000, now: at(11, 20, 9, 0)) && ad.state.balances["axis|-"]?.handAdded == true,
+              "a bank account added by hand")
+        ad.updateBalance(institution: "Axis Bank", last4: "1111", kind: .savings, amount: 38000, asOf: at(11, 21, 23, 59))
+        check(ad.state.balances.count == 1 && ad.state.balances["Axis Bank|1111"]?.balance == 38000 && ad.netWorth().bank == 38000,
+              "the bank's message updates it instead of listing a second account (\(ad.state.balances.keys.sorted()))")
+        ad.updateBalance(institution: "Axis Bank", last4: "2222", kind: .savings, amount: 5000, asOf: at(11, 22, 23, 59))
+        check(ad.state.balances.count == 2 && ad.netWorth().bank == 43000, "a second account at the same bank stays a second account")
+        check(!ad.addAccount(institution: "Axis bank", last4: nil, kind: .savings, nickname: nil, amount: 1, now: at(11, 23)), "a listed bank is not added again without digits")
+        check(ad.addAccount(institution: "Axis", last4: "3333", kind: .savings, nickname: nil, amount: 700, now: at(11, 23)) && ad.state.balances["Axis|3333"] != nil,
+              "another account at the bank can be added by its digits")
+
+        // A broker outside the picker list: listed under the exchange's name, and days saved as "Other" are its days
+        // while it is the only such account.
+        var ot = Ledger(state: LedgerState(), db: db)
+        check(ot.addAccount(institution: "hdfc securities", last4: nil, kind: .broker, nickname: nil, amount: 100000, now: at(11, 27, 18, 0))
+              && ot.state.balances["broker|HDFC Securities"] != nil, "a broker typed by name is listed as the exchange names it")
+        ot.upsertTrade(day(11, 30, "Other", 5000))
+        check(ot.value(ot.state.balances["broker|HDFC Securities"]!) == 105000 && ot.brokersWithoutAccount.isEmpty, "days saved as Other are added to it")
+        ot.updateBalance(institution: "HDFC Securities", last4: nil, kind: .broker, amount: 90000, asOf: at(12, 5, 23, 59))
+        check(ot.state.balances.count == 1 && ot.value(ot.state.balances["broker|HDFC Securities"]!) == 90000, "the exchange's message is for the same account")
+        _ = ot.addAccount(institution: "Sharekhan", last4: nil, kind: .broker, nickname: nil, amount: 20000, now: at(12, 6, 18, 0))
+        ot.upsertTrade(day(12, 7, "Other", 1000))
+        check(ot.value(ot.state.balances["broker|HDFC Securities"]!) == 90000 && ot.value(ot.state.balances["broker|Sharekhan"]!) == 20000,
+              "with two such accounts an Other day is not guessed")
+        var none = Ledger(state: LedgerState(), db: db)
+        none.upsertTrade(day(12, 7, "Other", 1000))
+        check(none.brokersWithoutAccount == ["Other"], "Other days with no such account ask for one")
+
+        // A removed account stays removed when its old messages are read again; a newer message lists it again.
+        var rm = Ledger(state: LedgerState(), db: db)
+        rm.updateBalance(institution: "Test Bank", last4: "1234", kind: .savings, amount: 1000, asOf: at(11, 20, 23, 59))
+        rm.removeAccount(id: "Test Bank|1234", now: at(11, 25, 10, 0))
+        rm.updateBalance(institution: "Test Bank", last4: "1234", kind: .savings, amount: 1000, asOf: at(11, 20, 23, 59))
+        check(rm.state.balances.isEmpty, "an old message read again does not bring a removed account back")
+        let kept = try? JSONDecoder().decode(LedgerState.self, from: (try? JSONEncoder().encode(rm.state)) ?? Data())
+        check(kept?.removedAccounts["Test Bank|1234"] == at(11, 25, 10, 0), "the removal is saved with the data")
+        rm.updateBalance(institution: "Test Bank", last4: "1234", kind: .savings, amount: 900, asOf: at(11, 26, 23, 59))
+        check(rm.state.balances["Test Bank|1234"]?.balance == 900 && rm.state.removedAccounts.isEmpty, "a newer message lists it again")
+
         // Files saved before balances could be typed.
         let json = """
         {"balances":{"broker|Dhan":{"id":"broker|Dhan","institution":"Dhan","kind":"broker","balance":100,"asOf":0,
