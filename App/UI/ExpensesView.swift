@@ -284,10 +284,11 @@ struct TxnRow: View {
 struct AccountsStrip: View {
     @EnvironmentObject var store: Store
     var body: some View {
-        let accounts = store.state.balances.values.filter { $0.kind == .savings || $0.kind == .broker }.sorted { $0.balance > $1.balance }
+        let accounts = store.state.balances.values.filter { $0.kind == .savings || $0.kind == .broker }
+            .sorted { store.value(of: $0) > store.value(of: $1) }
         if !accounts.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                SectionTitle(title: "Balances", trailing: "from bank and exchange SMS")
+                SectionTitle(title: "Balances", trailing: "change them in Net Worth")
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         ForEach(accounts) { a in
@@ -296,8 +297,8 @@ struct AccountsStrip: View {
                                     Image(systemName: a.kind == .broker ? "chart.bar.fill" : "building.columns.fill").font(.caption).foregroundColor(Theme.gold)
                                     Text(a.title).font(.caption.weight(.semibold)).lineLimit(1)
                                 }
-                                Text(Money.format(a.balance, paise: false)).font(.system(.headline, design: .rounded)).monospacedDigit()
-                                Text("as of " + Cal.dayMonthFormatter.string(from: a.asOf)).font(.caption2).foregroundColor(Theme.faint)
+                                Text(Money.format(store.value(of: a), paise: false)).font(.system(.headline, design: .rounded)).monospacedDigit()
+                                Text(store.note(for: a, short: true)).font(.caption2).foregroundColor(Theme.faint).lineLimit(1)
                             }
                             .padding(12)
                             .frame(minWidth: 150, alignment: .leading)

@@ -58,7 +58,13 @@ enum Diag {
             log(SMSReader.probe() + " tweak=\(NotificationInbox.tweakSeen) inbox=\(st.inboxOffsets)")
             let nw = store.ledger.netWorth()
             log("networth bank=\(Int(nw.bank)) broker=\(Int(nw.broker)) assets=\(Int(nw.assets)) liab=\(Int(nw.liabilities)) net=\(Int(nw.net))")
-            for b in st.balances.values.sorted(by: { $0.id < $1.id }) { log("balance \(b.id) \(b.balance) asOf=\(Cal.dayKey(b.asOf)) points=\(b.history.count)") }
+            for b in st.balances.values.sorted(by: { $0.id < $1.id }) {
+                log("balance \(b.id) \(b.balance) asOf=\(Cal.dayKey(b.asOf)) typed=\(b.typed) follow=\(b.follow) points=\(b.history.count) value=\(store.value(of: b))")
+                if let f = store.ledger.flow(b) {
+                    log("  flow base=\(f.base) added=\(f.added) paidOut=\(f.paidOut) pnl=\(f.pnl) transfers=\(f.transfers) days=\(f.days) missing=\(f.missingDays) short=\(f.short) now=\(f.now)")
+                }
+            }
+            log("brokers without an account: \(store.ledger.brokersWithoutAccount)")
         case "sync":
             Task { await store.sync(reason: "diag") }
         case "txns":
@@ -144,6 +150,16 @@ enum Diag {
                 for l in lines { log(String(format: "ocr y=%.3f x=%.3f h=%.3f tint=%d %@", l.y, l.x, l.h, l.tint, l.text)) }
                 let r = TradeOCRParser.read(lines)
                 log("reading broker=\(r.broker ?? "-") kind=\(r.kind.rawValue) total=\(r.total.map { String($0) } ?? "-") current=\(r.currentValue.map { String($0) } ?? "-") conf=\(r.confidence) rows=\(r.positions.count) notes=\(r.notes)")
+            }
+        case "account":
+            // Opens an account's editor on Net Worth (?name=Dhan, or the add sheet without a name); nothing is saved.
+            router.showSplash = false
+            router.tab = .networth
+            let name = (a["name"] ?? "").lowercased()
+            let id = store.state.balances.values.first { $0.institution.lowercased() == name || $0.title.lowercased() == name }?.id ?? "new"
+            Task {
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                router.diagAccount = id
             }
         case "ocrprobe":
             // Every text-recogniser setup on one picture, with timings and errors.

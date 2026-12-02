@@ -381,8 +381,35 @@ final class Store: ObservableObject {
         mutate { $0.state.manual.removeAll { $0.id == m.id } }
     }
 
-    func updateBalance(_ b: AccountBalance) {
-        mutate { $0.state.balances[b.id] = b }
+    // MARK: Accounts
+
+    /// Your changes to an account; `typed` (a balance you entered) becomes its figure as of now.
+    func editAccount(id: String, nickname: String?, include: Bool, follow: Bool, typed: Double?) {
+        mutate { $0.editAccount(id: id, nickname: nickname, include: include, follow: follow, typed: typed) }
+    }
+
+    /// False when that account is already listed.
+    func addAccount(institution: String, last4: String?, kind: AccountKind, nickname: String?, amount: Double) -> Bool {
+        var added = false
+        mutate { added = $0.addAccount(institution: institution, last4: last4, kind: kind, nickname: nickname, amount: amount) }
+        return added
+    }
+
+    func removeAccount(_ id: String) {
+        mutate { $0.removeAccount(id: id) }
+    }
+
+    /// What the account holds now: a trading account that follows includes funds and saved P&L since its last figure.
+    func value(of b: AccountBalance) -> Double {
+        ledger.value(b) ?? b.balance
+    }
+
+    /// "as of 21 Nov" or "typed 2 Dec", and what a trading account's figure adds to that (`short` for small tiles).
+    func note(for b: AccountBalance, short: Bool = false) -> String {
+        let day = Cal.dayMonthFormatter.string(from: b.asOf)
+        let base = b.typed ? "typed \(day)" : "as of \(day)"
+        guard let f = ledger.flow(b), f.moved else { return base }
+        return short ? "\(day) + funds, P&L" : base + ", plus funds and P&L since"
     }
 
     func addCategory(_ c: Category) {

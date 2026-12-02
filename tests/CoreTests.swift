@@ -43,6 +43,7 @@ struct CoreTests {
         holidayTests()
         commodityDayTests()
         savedFileTests()
+        accountTests()
         extraParserLedgerTests()
         extraCategorizerTests()
         extraLookupTests()

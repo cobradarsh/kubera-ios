@@ -239,7 +239,8 @@ enum AccountKind: String, Codable, CaseIterable {
     }
 }
 
-/// A balance read from a message ("Available Bal in HDFC Bank A/c XX1234 … is INR …").
+/// A bank or trading account's balance: read from a message ("Available Bal in HDFC Bank A/c XX1234 … is INR …")
+/// or typed by you.
 struct AccountBalance: Identifiable, Codable, Hashable {
     var id: String            // "HDFC Bank|1234" / "broker|Dhan"
     var institution: String
@@ -250,9 +251,13 @@ struct AccountBalance: Identifiable, Codable, Hashable {
     var nickname: String?
     var includeInNetWorth: Bool = true
     var history: [BalancePoint] = []
+    /// `balance` was typed by you (at `asOf`) rather than read from a message.
+    var typed: Bool = false
+    /// Trading accounts: funds sent, payouts and saved P&L since `asOf` count on top of `balance`.
+    var follow: Bool = true
 
     fileprivate enum CodingKeys: String, CodingKey {
-        case id, institution, last4, kind, balance, asOf, nickname, includeInNetWorth, history
+        case id, institution, last4, kind, balance, asOf, nickname, includeInNetWorth, history, typed, follow
     }
 
     var title: String {
@@ -265,6 +270,8 @@ struct AccountBalance: Identifiable, Codable, Hashable {
 struct BalancePoint: Codable, Hashable {
     var date: Date
     var balance: Double
+    /// Typed by you (nil in files saved before balances could be typed).
+    var typed: Bool?
 }
 
 /// Turnover reported by the exchanges (BSE trade confirmation, NSE "traded value" SMS).
@@ -431,6 +438,8 @@ extension AccountBalance {
         nickname = try c.decodeIfPresent(String.self, forKey: .nickname)
         includeInNetWorth = try c.decodeIfPresent(Bool.self, forKey: .includeInNetWorth) ?? true
         history = (try? c.decodeIfPresent([BalancePoint].self, forKey: .history)) ?? []
+        typed = (try? c.decodeIfPresent(Bool.self, forKey: .typed)) ?? false
+        follow = (try? c.decodeIfPresent(Bool.self, forKey: .follow)) ?? true
     }
 }
 

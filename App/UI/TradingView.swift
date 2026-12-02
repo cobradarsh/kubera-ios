@@ -532,16 +532,16 @@ struct HoldingsCard: View {
         let total = items.reduce(0) { $0 + $1.value }
         let brokers = store.state.balances.values.filter { $0.kind == .broker }
         VStack(alignment: .leading, spacing: 8) {
-            SectionTitle(title: "Investments", trailing: Money.compact(total + brokers.reduce(0) { $0 + $1.balance }))
+            SectionTitle(title: "Investments", trailing: Money.compact(total + brokers.reduce(0) { $0 + store.value(of: $1) }))
             ForEach(brokers) { b in
                 HStack {
                     Image(systemName: "chart.bar.fill").foregroundColor(Theme.gold).frame(width: 22)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(b.institution + " (cash + securities)").font(.subheadline)
-                        Text("reported by NSE on " + Cal.dayMonthFormatter.string(from: b.asOf)).font(.caption2).foregroundColor(Theme.faint)
+                        Text(b.title + (b.typed ? "" : " (cash + securities)")).font(.subheadline)
+                        Text(store.note(for: b)).font(.caption2).foregroundColor(Theme.faint)
                     }
                     Spacer()
-                    Text(Money.format(b.balance, paise: false)).font(.subheadline.weight(.semibold)).monospacedDigit()
+                    Text(Money.format(store.value(of: b), paise: false)).font(.subheadline.weight(.semibold)).monospacedDigit()
                 }
             }
             ForEach(items) { m in

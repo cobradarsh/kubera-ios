@@ -9,7 +9,9 @@ A personal money app for one iPhone 14 Pro Max on iOS 16.5 (jailbroken, TrollSto
 - **Investments & trading**: daily profit/loss read from end-of-day screenshots of broker positions
   (Dhan, Kite, Kotak Neo, Upstox, Groww, Angel One) with on-device text recognition; months start on the 1st.
   NSE trading holidays and India's gazetted holidays.
-- **Net worth**: bank and broker balances read from SMS plus anything added by hand, snapshotted on the 1st.
+- **Net worth**: bank and trading-account balances read from SMS or typed by hand, plus anything else you add.
+  A trading account keeps itself current between balance messages: its last reported or typed balance, plus
+  money sent to the broker, minus payouts, plus each day's saved P&L.
 
 Salutations to Sri Venkateshwara, Goddess Lakshmi and Kubera open the app.
 
@@ -26,6 +28,8 @@ Salutations to Sri Venkateshwara, Goddess Lakshmi and Kubera open the app.
    "Remember" on makes a rule for that payee.
 6. Trading: after the close, screenshot your positions (Dhan, Kite, Kotak Neo, Upstox, Groww, Angel One…).
    Invest → the screenshot is found and read; check the number and Save. Holdings screenshots update Net Worth.
+7. Net Worth → tap an account to type its balance ("250000" or "2.5L"), or + to add an account no SMS has
+   listed. A bank's next balance message replaces what you type; a trading account carries on from it.
 
 ## Layout
 

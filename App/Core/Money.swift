@@ -77,6 +77,26 @@ enum Money {
         while t.hasSuffix(".") { t.removeLast() }
         return Double(t)
     }
+
+    /// An amount as people type a balance: "2,50,000", "₹2.5L", "2.5 lakh", "2 cr", "50k", "-1234.56".
+    static func parseTyped(_ s: String) -> Double? {
+        var t = s.lowercased().replacingOccurrences(of: ",", with: "")
+            .replacingOccurrences(of: "−", with: "-")
+            .replacingOccurrences(of: "₹", with: "")
+            .replacingOccurrences(of: " ", with: "")
+        var negative = false
+        if t.hasPrefix("-") { negative = true; t.removeFirst() }
+        for prefix in ["rs.", "rs", "inr"] where t.hasPrefix(prefix) { t.removeFirst(prefix.count); break }
+        if !negative, t.hasPrefix("-") { negative = true; t.removeFirst() }
+        var times = 1.0
+        let units: [(String, Double)] = [("crores", 1e7), ("crore", 1e7), ("cr", 1e7), ("lakhs", 1e5), ("lakh", 1e5), ("lacs", 1e5),
+                                         ("lac", 1e5), ("l", 1e5), ("k", 1e3)]
+        for (unit, m) in units where t.hasSuffix(unit) { t.removeLast(unit.count); times = m; break }
+        while t.hasSuffix(".") { t.removeLast() }
+        // Digits and one point only: Double() would also read "1e5", "nan" and "inf".
+        guard !t.isEmpty, t.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }), let v = Double(t) else { return nil }
+        return (negative ? -v : v) * times
+    }
 }
 
 /// Calendar helpers. Months start on the 1st; everything is in India time.

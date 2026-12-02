@@ -93,6 +93,8 @@ final class Router: ObservableObject {
     @Published var showImport = false
     /// Test hook: screenshots read by `_diag/importfile`, handed to the Invest screen's review.
     @Published var diagFindings: [ScreenshotFinding] = []
+    /// Test hook: the account whose editor Net Worth should open ("new" for the add sheet).
+    @Published var diagAccount: String?
     @Published var showSplash: Bool = Router.splashAtLaunch()
     @Published var expensePath = NavigationPath()
 
