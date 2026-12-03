@@ -1,0 +1,10 @@
+# Kubera: your own categories. The Categories screen and the new-category editor (nothing is saved).
+diag categories
+sleep 3
+snap categories 2
+diag categories?new=1
+sleep 3
+snap category-new 2
+diag dismiss
+sleep 2
+log 20
