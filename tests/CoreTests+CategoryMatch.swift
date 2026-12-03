@@ -25,6 +25,9 @@ extension CoreTests {
         check(pick("Work from home", "laptop and internet")?.symbol == "laptopcomputer", "work from home: a laptop")
         check(pick("Red wine")?.symbol == "wineglass.fill" && pick("Red wine")?.color == CategoryMatch.red, "a colour named in the text is used")
         check(pick("Qwxyz") == nil && pick("") == nil, "no known word: nothing picked")
+        check(pick("Gold", "jewellery for the wedding")?.symbol == "diamond.fill" && pick("Gold")?.color == CategoryMatch.gold, "jewellery and gold: a diamond, in gold")
+        check(pick("Car insurance")?.symbol == "shield.fill" && pick("Health insurance", "family floater policy")?.symbol == "shield.fill",
+              "insurance: a shield, whatever it covers")
         check(pick("Zorblex", extra: ["Zorblex: Zorblex is a chain of fitness clubs and gyms"])?.symbol == "dumbbell.fill",
               "what the web says about an unknown word decides")
         check(pick("Gym", extra: ["Some page about pizza and restaurants"])?.symbol == "dumbbell.fill", "their own words count more than the web's")
