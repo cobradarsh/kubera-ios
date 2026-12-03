@@ -123,8 +123,21 @@ enum Diag {
             router.showSplash = a["show"] != "0"
         case "budgets":
             router.showBudgets = a["show"] != "0"
+        case "categories":
+            // The Categories screen; ?new=1 also opens the new-category editor (nothing is saved).
+            router.showSplash = false
+            router.showCategories = a["show"] != "0"
+            if a["new"] == "1" {
+                Task {
+                    try? await Task.sleep(nanoseconds: 900_000_000)
+                    router.diagNewCategory = true
+                }
+            }
+            let custom = store.state.customCategories.map { "\($0.id)=\($0.name)" }
+            log("categories custom=\(custom) icons=\(CategoryStyle.available.count)/\(CategoryStyle.symbols.count) missing=\(CategoryStyle.symbols.filter { !CategoryStyle.available.contains($0) })")
         case "dismiss":
             router.showCheckin = false; router.showMantra = false; router.showBudgets = false; router.showImport = false
+            router.showCategories = false
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
                 .first { $0.isKeyWindow }?.rootViewController?.dismiss(animated: false)
         case "scroll":

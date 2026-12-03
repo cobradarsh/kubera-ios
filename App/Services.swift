@@ -186,7 +186,7 @@ final class AppLock: ObservableObject {
     private func closeSheets() {
         _ = UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         let r = Router.shared
-        r.showCheckin = false; r.showMantra = false; r.showBudgets = false; r.showImport = false
+        r.showCheckin = false; r.showMantra = false; r.showBudgets = false; r.showImport = false; r.showCategories = false
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
             for w in scene.windows where w !== cover && w.rootViewController?.presentedViewController != nil {
                 w.rootViewController?.dismiss(animated: false)

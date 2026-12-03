@@ -128,7 +128,88 @@ struct Ledger {
         self.db = db
     }
 
-    var categories: [Category] { Category.builtIns + state.customCategories }
+    /// Built-in categories, then yours (an id is listed once: older versions could save a name twice).
+    var categories: [Category] {
+        var seen = Set<String>()
+        return (Category.builtIns + state.customCategories).filter { seen.insert($0.id).inserted }
+    }
+
+    // MARK: Your categories
+
+    /// A name as it is compared: capitals and extra spaces do not count.
+    static func categoryNameKey(_ name: String) -> String {
+        name.lowercased().split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+
+    /// The category already called `name`, if any (`except`: the one being renamed).
+    func category(named name: String, except id: String? = nil) -> Category? {
+        let key = Ledger.categoryNameKey(name)
+        return categories.first { $0.id != id && Ledger.categoryNameKey($0.name) == key }
+    }
+
+    /// Visible payments in a category.
+    func paymentCount(in id: String) -> Int {
+        state.txns.reduce(0) { $0 + ($1.category == id && !$1.isDuplicate ? 1 : 0) }
+    }
+
+    /// A new category of yours. nil when the name is empty or another category has it.
+    mutating func addCategory(name: String, symbol: String, colorHex: String, kind: CategoryKind) -> Category? {
+        let clean = name.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        guard !clean.isEmpty, category(named: clean) == nil else { return nil }
+        var slug = MerchantDB.normalize(clean).replacingOccurrences(of: " ", with: "-")
+        if slug.isEmpty { slug = "c" }
+        let used = Set(categories.map { $0.id })
+        var id = "custom." + slug
+        var n = 2
+        while used.contains(id) { id = "custom.\(slug)-\(n)"; n += 1 }
+        let c = Category(id: id, name: clean, symbol: symbol, colorHex: colorHex, kind: kind, builtIn: false)
+        state.customCategories.append(c)
+        return c
+    }
+
+    /// Changes one of your categories (name, icon, colour, what it counts as); its id stays. False for a built-in
+    /// one, or a name another category has.
+    @discardableResult
+    mutating func updateCategory(_ c: Category) -> Bool {
+        guard let i = state.customCategories.firstIndex(where: { $0.id == c.id }) else { return false }
+        let clean = c.name.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        guard !clean.isEmpty, category(named: clean, except: c.id) == nil else { return false }
+        var u = c
+        u.name = clean
+        u.builtIn = false
+        state.customCategories[i] = u
+        return true
+    }
+
+    /// Deletes one of your categories. Its payments (hidden repeats too), rules and bill notices move to `target`;
+    /// moved to Uncategorised, the payments are sorted again and its rules go. Its budget goes. False for a built-in
+    /// category or a target that is not a category.
+    @discardableResult
+    mutating func removeCategory(id: String, moveTo target: String) -> Bool {
+        guard state.customCategories.contains(where: { $0.id == id }), target != id,
+              categories.contains(where: { $0.id == target }) else { return false }
+        state.customCategories.removeAll { $0.id == id }
+        let unsort = target == Category.uncategorized
+        for i in state.txns.indices {
+            if state.txns[i].category == id {
+                state.txns[i].category = target
+                if unsort { state.txns[i].categorySource = .none }
+            }
+            if state.txns[i].suggestion == id {
+                state.txns[i].suggestion = nil
+                state.txns[i].suggestionNote = nil
+            }
+        }
+        for (key, r) in state.rules where r.category == id {
+            if unsort { state.rules[key] = nil } else { state.rules[key]?.category = target }
+        }
+        for i in state.mandates.indices where state.mandates[i].category == id {
+            state.mandates[i].category = unsort ? nil : target
+        }
+        state.budgets[id] = nil
+        if unsort { recategorize(onlyUnsorted: true) }
+        return true
+    }
 
     var categoryKinds: [String: CategoryKind] {
         var m: [String: CategoryKind] = [:]

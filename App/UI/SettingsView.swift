@@ -59,9 +59,13 @@ struct SettingsView: View {
                 } header: { Text("Check-in") } footer: {
                     Text("Every day at this time a notification lists what is still unsorted (and whether today's P&L is in).")
                 }
-                Section("Categories") {
+                Section {
+                    NavigationLink { CategoriesView() } label: {
+                        Text(store.state.customCategories.isEmpty ? "Categories" : "Categories (\(store.state.customCategories.count) of yours)")
+                    }
                     NavigationLink("Your rules (\(store.state.rules.count))") { RulesView() }
-                    NavigationLink("Add a category") { AddCategoryView() }
+                } header: { Text("Categories") } footer: {
+                    Text("Add your own categories here, or with the New tile while sorting a payment.")
                 }
                 Section {
                     Toggle("Find broker screenshots by themselves", isOn: $autoScan).tint(Theme.gold)
@@ -254,42 +258,6 @@ struct RulesView: View {
         }
         .kuberaScreen()
         .navigationTitle("Your rules")
-    }
-}
-
-struct AddCategoryView: View {
-    @EnvironmentObject var store: Store
-    @Environment(\.dismiss) private var dismiss
-    @State private var name = ""
-    @State private var symbol = "tag.fill"
-    @State private var color = Color(hex: "#D4AF37")
-    @State private var kind: CategoryKind = .expense
-    private let symbols = ["tag.fill", "pawprint.fill", "figure.walk", "car.2.fill", "leaf.fill", "gamecontroller.fill", "music.note", "camera.fill", "wrench.and.screwdriver.fill", "graduationcap.fill", "heart.fill", "star.fill", "bolt.car.fill", "tshirt.fill", "cup.and.saucer.fill", "wineglass.fill", "building.2.fill", "person.crop.circle.fill"]
-
-    var body: some View {
-        Form {
-            TextField("Name", text: $name)
-            Picker("Counts as", selection: $kind) {
-                ForEach(CategoryKind.allCases, id: \.self) { k in Text(k.label).tag(k) }
-            }
-            ColorPicker("Colour", selection: $color, supportsOpacity: false)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 12) {
-                ForEach(symbols, id: \.self) { s in
-                    Image(systemName: s).font(.title3).frame(width: 40, height: 40)
-                        .foregroundColor(symbol == s ? .black : color)
-                        .background(Circle().fill(symbol == s ? color : Color.clear))
-                        .onTapGesture { symbol = s }
-                }
-            }
-            Button("Add") {
-                let id = "custom." + MerchantDB.normalize(name).replacingOccurrences(of: " ", with: "-")
-                store.addCategory(Category(id: id, name: name.trimmed, symbol: symbol, colorHex: color.hexString, kind: kind, builtIn: false))
-                dismiss()
-            }
-            .disabled(name.trimmed.isEmpty)
-        }
-        .kuberaScreen()
-        .navigationTitle("Add a category")
     }
 }
 

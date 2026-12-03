@@ -412,8 +412,23 @@ final class Store: ObservableObject {
         return short ? "\(day) + funds, P&L" : base + ", plus funds and P&L since"
     }
 
-    func addCategory(_ c: Category) {
-        mutate { $0.state.customCategories.append(c) }
+    /// A new category of yours; nil when the name is empty or taken.
+    func addCategory(name: String, symbol: String, colorHex: String, kind: CategoryKind) -> Category? {
+        var made: Category?
+        mutate { made = $0.addCategory(name: name, symbol: symbol, colorHex: colorHex, kind: kind) }
+        return made
+    }
+
+    func updateCategory(_ c: Category) -> Bool {
+        var ok = false
+        mutate { ok = $0.updateCategory(c) }
+        return ok
+    }
+
+    /// Deletes one of your categories; its payments and rules move to `target`.
+    func removeCategory(_ id: String, moveTo target: String) {
+        mutate { $0.removeCategory(id: id, moveTo: target) }
+        Reminders.refresh(store: self)
     }
 
     func addHoliday(_ h: Holiday) {

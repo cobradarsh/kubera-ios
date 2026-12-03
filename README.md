@@ -28,7 +28,9 @@ Salutations to Sri Venkateshwara, Goddess Lakshmi and Kubera open the app.
    "Remember" on makes a rule for that payee.
 6. Trading: after the close, screenshot your positions (Dhan, Kite, Kotak Neo, Upstox, Groww, Angel One…).
    Invest → the screenshot is found and read; check the number and Save. Holdings screenshots update Net Worth.
-7. Net Worth → tap an account to type its balance ("250000" or "2.5L"), or + to add an account no SMS has
+7. Your own categories: tap **New** at the end of the category tiles while sorting a payment (the payment goes
+   straight into it), or More → Categories, where yours can be renamed, recoloured or deleted.
+8. Net Worth → tap an account to type its balance ("250000" or "2.5L"), or + to add an account no SMS has
    listed. A bank's next balance message replaces what you type; a trading account carries on from it.
 
 ## Layout

@@ -192,13 +192,15 @@ struct TxnDetailView: View {
     }
 }
 
-/// All categories as tappable tiles; the suggested one is outlined.
+/// All categories as tappable tiles; the suggested one is outlined. The last tile makes a new category and picks it.
 struct CategoryGrid: View {
     @EnvironmentObject var store: Store
     var selected: String?
     var suggestion: String?
     var kinds: [CategoryKind] = [.expense, .investment, .transfer, .income]
     var onPick: (String) -> Void
+    @State private var creating = false
+    @State private var made: String?
 
     var body: some View {
         let cats = store.categories.filter { kinds.contains($0.kind) && $0.id != Category.uncategorized }
@@ -217,6 +219,28 @@ struct CategoryGrid: View {
                 }
                 .buttonStyle(.plain)
             }
+            Button { creating = true } label: {
+                VStack(spacing: 5) {
+                    ZStack {
+                        Circle().strokeBorder(Theme.gold.opacity(0.8), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                        Image(systemName: "plus").font(.system(size: 17, weight: .semibold)).foregroundColor(Theme.gold)
+                    }
+                    .frame(width: 40, height: 40)
+                    Text("New").font(.system(size: 10, weight: .medium)).foregroundColor(Theme.gold)
+                        .frame(height: 26, alignment: .top)
+                }
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.plain)
+        }
+        .sheet(isPresented: $creating, onDismiss: {
+            if let id = made {
+                made = nil
+                onPick(id)
+            }
+        }) {
+            CategoryEditor { c in made = c.id }
         }
     }
 }

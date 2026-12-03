@@ -90,6 +90,9 @@ final class Router: ObservableObject {
     @Published var showCheckin = false
     @Published var showMantra = false
     @Published var showBudgets = false
+    @Published var showCategories = false
+    /// Test hook: open the new-category editor on the Categories screen.
+    @Published var diagNewCategory = false
     @Published var showImport = false
     /// Test hook: screenshots read by `_diag/importfile`, handed to the Invest screen's review.
     @Published var diagFindings: [ScreenshotFinding] = []
@@ -121,6 +124,7 @@ final class Router: ObservableObject {
         switch url.host ?? "" {
         case "checkin": tab = .expenses; showCheckin = true
         case "budgets": tab = .expenses; showBudgets = true
+        case "categories": tab = .more; showCategories = true
         case "trading": tab = .invest
         case "import": tab = .invest; showImport = true
         case "networth": tab = .networth
@@ -163,6 +167,7 @@ struct RootView: View {
         .sheet(isPresented: $router.showCheckin) { CheckInView() }
         .sheet(isPresented: $router.showMantra) { MantraSheet() }
         .sheet(isPresented: $router.showBudgets) { BudgetsView() }
+        .sheet(isPresented: $router.showCategories) { NavigationStack { CategoriesView(standalone: true) } }
         .task {
             guard !started else { return }
             started = true
