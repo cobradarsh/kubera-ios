@@ -1,31 +1,17 @@
 import SwiftUI
 import UIKit
 
-/// Icons and colours offered for your own categories.
+/// Icons and colours offered for your own categories (the lists live in `CategoryMatch`).
 enum CategoryStyle {
-    static let symbols = [
-        "tag.fill", "star.fill", "heart.fill", "pawprint.fill", "leaf.fill", "gift.fill",
-        "cart.fill", "bag.fill", "basket.fill", "tshirt.fill", "eyeglasses", "scissors",
-        "fork.knife", "cup.and.saucer.fill", "wineglass.fill", "birthday.cake.fill", "takeoutbag.and.cup.and.straw.fill", "carrot.fill",
-        "house.fill", "bed.double.fill", "sofa.fill", "lightbulb.fill", "drop.fill", "flame.fill",
-        "car.fill", "car.2.fill", "bus.fill", "tram.fill", "bicycle", "scooter",
-        "fuelpump.fill", "bolt.car.fill", "airplane", "ferry.fill", "suitcase.fill", "map.fill",
-        "cross.case.fill", "pills.fill", "stethoscope", "dumbbell.fill", "figure.walk", "figure.and.child.holdinghands",
-        "graduationcap.fill", "book.fill", "pencil", "paintbrush.fill", "music.note", "guitars.fill",
-        "gamecontroller.fill", "film.fill", "tv.fill", "theatermasks.fill", "ticket.fill", "trophy.fill",
-        "laptopcomputer", "iphone", "headphones", "camera.fill", "wifi", "phone.fill",
-        "wrench.and.screwdriver.fill", "hammer.fill", "building.2.fill", "building.columns.fill", "briefcase.fill", "person.2.fill",
-        "person.crop.circle.fill", "creditcard.fill", "banknote.fill", "indianrupeesign.circle.fill", "chart.line.uptrend.xyaxis", "sparkles",
-    ]
+    static var symbols: [String] { CategoryMatch.symbols }
     /// The icons this iPhone's iOS has (any other is left out of the picker).
-    static let available: [String] = symbols.filter { UIImage(systemName: $0) != nil }
-
-    static let colors = ["#FF8A3D", "#EF5350", "#E91E63", "#AB47BC", "#7E57C2", "#5C6BC0", "#29B6F6", "#26C6DA",
-                         "#26A69A", "#66BB6A", "#9CCC65", "#FFCA28", "#D4AF37", "#A1887F", "#90A4AE", "#BDBDBD"]
+    static let available: [String] = CategoryMatch.symbols.filter { UIImage(systemName: $0) != nil }
+    static var colors: [String] { CategoryMatch.palette }
 }
 
-/// Makes or changes one of your categories. `onSaved` gets the saved category (a grid uses it to sort the payment
-/// it was opened from into the new category).
+/// Makes or changes one of your categories. It asks what the category is for, and picks an icon and a colour from
+/// those words (looking up on the web the ones it does not know); anything picked by hand stays. `onSaved` gets the
+/// saved category (a grid uses it to sort the payment it was opened from into the new category).
 struct CategoryEditor: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
@@ -33,22 +19,35 @@ struct CategoryEditor: View {
     let original: Category?
     var onSaved: (Category) -> Void
     @State private var name: String
+    @State private var about: String
     @State private var symbol: String
     @State private var colorHex: String
     @State private var otherColor: Color
     @State private var kind: CategoryKind
     @State private var moveTo = Category.uncategorized
     @State private var confirmDelete = false
+    /// Picked by hand: suggestions leave it alone.
+    @State private var iconByHand: Bool
+    @State private var colorByHand: Bool
+    @State private var looking = false
+    @State private var because: String?
+    @State private var pending: Task<Void, Never>?
+    /// The colour picker is being moved to a suggested colour (not a choice by hand).
+    @State private var syncingPicker = false
 
     init(category: Category? = nil, onSaved: @escaping (Category) -> Void = { _ in }) {
         original = category
         self.onSaved = onSaved
         let hex = category?.colorHex ?? "#D4AF37"
         _name = State(initialValue: category?.name ?? "")
+        _about = State(initialValue: category?.about ?? "")
         _symbol = State(initialValue: category?.symbol ?? "tag.fill")
         _colorHex = State(initialValue: hex)
         _otherColor = State(initialValue: Color(hex: hex))
         _kind = State(initialValue: category?.kind ?? .expense)
+        // A category that exists keeps its look unless you ask for a suggestion.
+        _iconByHand = State(initialValue: category != nil)
+        _colorByHand = State(initialValue: category != nil)
     }
 
     /// Another category with that name.
@@ -89,6 +88,31 @@ struct CategoryEditor: View {
                 } footer: {
                     Text(kindHelp)
                 }
+                Section {
+                    TextField("One line, for example: food, vet and grooming for our dog", text: $about)
+                        .submitLabel(.done)
+                        .onSubmit { suggest(after: 0) }
+                    if looking {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("Finding an icon and colour…").font(.footnote).foregroundColor(Theme.dim)
+                        }
+                    } else if let b = because {
+                        Text(b).font(.footnote).foregroundColor(Theme.dim)
+                    }
+                    if original != nil || iconByHand || colorByHand {
+                        Button("Suggest an icon and colour") {
+                            iconByHand = false
+                            colorByHand = false
+                            suggest(after: 0)
+                        }
+                        .disabled(name.trimmed.isEmpty && about.trimmed.isEmpty)
+                    }
+                } header: {
+                    Text("What's it for?")
+                } footer: {
+                    Text("The icon and colour are picked from these words. Words Kubera doesn't know, such as a shop's or brand's name, are looked up on Wikipedia and DuckDuckGo, one word at a time.")
+                }
                 Section("Colour") {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 8), spacing: 12) {
                         ForEach(CategoryStyle.colors, id: \.self) { h in
@@ -96,14 +120,20 @@ struct CategoryEditor: View {
                                 .frame(width: 28, height: 28)
                                 .overlay(Circle().stroke(Color.white, lineWidth: colorHex == h ? 2.5 : 0))
                                 .contentShape(Circle())
-                                .onTapGesture { colorHex = h; otherColor = Color(hex: h) }
+                                .onTapGesture {
+                                    colorHex = h
+                                    colorByHand = true
+                                    syncingPicker = true
+                                    otherColor = Color(hex: h)
+                                }
                         }
                     }
                     .padding(.vertical, 4)
                     ColorPicker("Another colour", selection: $otherColor, supportsOpacity: false)
                         .onChange(of: otherColor) { c in
-                            let hex = c.hexString
-                            if hex != colorHex { colorHex = hex }
+                            if syncingPicker { syncingPicker = false; return }
+                            colorHex = c.hexString
+                            colorByHand = true
                         }
                 }
                 Section("Icon") {
@@ -115,7 +145,10 @@ struct CategoryEditor: View {
                                 .foregroundColor(symbol == s ? .black : Color(hex: colorHex))
                                 .background(Circle().fill(symbol == s ? Color(hex: colorHex) : Color.clear))
                                 .contentShape(Circle())
-                                .onTapGesture { symbol = s }
+                                .onTapGesture {
+                                    symbol = s
+                                    iconByHand = true
+                                }
                         }
                     }
                     .padding(.vertical, 4)
@@ -154,12 +187,48 @@ struct CategoryEditor: View {
             } message: {
                 Text("Its payments move to \(store.category(moveTo).name).")
             }
+            // A new category: suggest as you type (a moment after you stop).
+            .onChange(of: name) { _ in if original == nil { suggest(after: 1.0) } }
+            .onChange(of: about) { _ in if original == nil { suggest(after: 1.0) } }
+            .onDisappear { pending?.cancel() }
+        }
+    }
+
+    /// Picks an icon and colour from the name and what it is for, `after` seconds from now (typing again starts over).
+    private func suggest(after delay: Double) {
+        pending?.cancel()
+        let n = name, a = about
+        guard !(n.trimmed.isEmpty && a.trimmed.isEmpty), !(iconByHand && colorByHand) else {
+            looking = false
+            return
+        }
+        pending = Task { @MainActor in
+            if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+            if Task.isCancelled { return }
+            looking = true
+            let s = await CategoryWebLookup().suggest(name: n, about: a)
+            if Task.isCancelled { return }
+            looking = false
+            guard let s = s else {
+                because = "Nothing matched yet. Add a word or two, or pick an icon and colour below."
+                return
+            }
+            if !iconByHand && CategoryStyle.available.contains(s.choice.symbol) { symbol = s.choice.symbol }
+            if !colorByHand && s.choice.color != colorHex {
+                colorHex = s.choice.color
+                syncingPicker = true
+                otherColor = Color(hex: s.choice.color)
+            }
+            because = s.because
+            Diag.log("category suggestion name=\(n) about=\(a) -> \(s.choice.symbol) \(s.choice.color) (\(s.because))")
         }
     }
 
     private func save() {
+        pending?.cancel()
         if var c = original {
             c.name = name
+            c.about = about
             c.symbol = symbol
             c.colorHex = colorHex
             c.kind = kind
@@ -167,7 +236,7 @@ struct CategoryEditor: View {
             Haptic.success()
             onSaved(store.category(c.id))
             dismiss()
-        } else if let c = store.addCategory(name: name, symbol: symbol, colorHex: colorHex, kind: kind) {
+        } else if let c = store.addCategory(name: name, about: about, symbol: symbol, colorHex: colorHex, kind: kind) {
             Haptic.success()
             onSaved(c)
             dismiss()
@@ -247,7 +316,7 @@ struct CategoriesView: View {
             CategoryIcon(category: c, size: 32)
             VStack(alignment: .leading, spacing: 1) {
                 Text(c.name).font(.subheadline)
-                Text(c.kind.label).font(.caption2).foregroundColor(Theme.faint)
+                Text(c.about ?? c.kind.label).font(.caption2).foregroundColor(Theme.faint).lineLimit(1)
             }
             Spacer()
             Text("\(store.ledger.paymentCount(in: c.id))").font(.caption).foregroundColor(Theme.dim).monospacedDigit()

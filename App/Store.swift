@@ -413,9 +413,9 @@ final class Store: ObservableObject {
     }
 
     /// A new category of yours; nil when the name is empty or taken.
-    func addCategory(name: String, symbol: String, colorHex: String, kind: CategoryKind) -> Category? {
+    func addCategory(name: String, about: String?, symbol: String, colorHex: String, kind: CategoryKind) -> Category? {
         var made: Category?
-        mutate { made = $0.addCategory(name: name, symbol: symbol, colorHex: colorHex, kind: kind) }
+        mutate { made = $0.addCategory(name: name, about: about, symbol: symbol, colorHex: colorHex, kind: kind) }
         return made
     }
 

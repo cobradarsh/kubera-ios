@@ -123,6 +123,14 @@ enum Diag {
             router.showSplash = a["show"] != "0"
         case "budgets":
             router.showBudgets = a["show"] != "0"
+        case "suggestcategory":
+            // What the new-category editor would pick for a name and description (looks unknown words up on the web).
+            let n = a["name"] ?? "", ab = a["about"] ?? ""
+            Task {
+                let local = CategoryMatch.choose(name: n, about: ab)
+                let s = await CategoryWebLookup().suggest(name: n, about: ab)
+                log("suggest name=\(n) about=\(ab) unknown=\(CategoryMatch.unknownWords(name: n, about: ab)) local=\(local.map { "\($0.symbol) \($0.color) \($0.word) \($0.score)" } ?? "-") -> \(s.map { "\($0.choice.symbol) \($0.choice.color) | \($0.because)" } ?? "nothing")")
+            }
         case "categories":
             // The Categories screen; ?new=1 also opens the new-category editor (nothing is saved).
             router.showSplash = false

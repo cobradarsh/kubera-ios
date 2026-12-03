@@ -45,6 +45,7 @@ struct CoreTests {
         savedFileTests()
         accountTests()
         categoryEditTests()
+        categoryMatchTests()
         extraParserLedgerTests()
         extraCategorizerTests()
         extraLookupTests()

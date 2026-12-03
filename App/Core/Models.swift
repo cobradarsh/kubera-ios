@@ -174,8 +174,10 @@ struct Category: Identifiable, Codable, Hashable {
     var colorHex: String
     var kind: CategoryKind
     var builtIn: Bool = true
+    /// What one of yours is for, in your words ("food, vet and grooming for our dog").
+    var about: String?
 
-    fileprivate enum CodingKeys: String, CodingKey { case id, name, symbol, colorHex, kind, builtIn }
+    fileprivate enum CodingKeys: String, CodingKey { case id, name, symbol, colorHex, kind, builtIn, about }
 
     static let uncategorized = "uncategorized"
     static let people = "people"
@@ -415,6 +417,7 @@ extension Category {
         colorHex = try c.decodeIfPresent(String.self, forKey: .colorHex) ?? "#9E9E9E"
         kind = (try? c.decodeIfPresent(CategoryKind.self, forKey: .kind)) ?? .expense
         builtIn = try c.decodeIfPresent(Bool.self, forKey: .builtIn) ?? false
+        about = try? c.decodeIfPresent(String.self, forKey: .about)
     }
 }
 

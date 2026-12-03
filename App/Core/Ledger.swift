@@ -152,8 +152,15 @@ struct Ledger {
         state.txns.reduce(0) { $0 + ($1.category == id && !$1.isDuplicate ? 1 : 0) }
     }
 
+    /// One line of text, tidied: nil when empty.
+    static func oneLine(_ s: String?) -> String? {
+        guard let s = s else { return nil }
+        let t = s.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        return t.isEmpty ? nil : t
+    }
+
     /// A new category of yours. nil when the name is empty or another category has it.
-    mutating func addCategory(name: String, symbol: String, colorHex: String, kind: CategoryKind) -> Category? {
+    mutating func addCategory(name: String, about: String? = nil, symbol: String, colorHex: String, kind: CategoryKind) -> Category? {
         let clean = name.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         guard !clean.isEmpty, category(named: clean) == nil else { return nil }
         var slug = MerchantDB.normalize(clean).replacingOccurrences(of: " ", with: "-")
@@ -162,7 +169,7 @@ struct Ledger {
         var id = "custom." + slug
         var n = 2
         while used.contains(id) { id = "custom.\(slug)-\(n)"; n += 1 }
-        let c = Category(id: id, name: clean, symbol: symbol, colorHex: colorHex, kind: kind, builtIn: false)
+        let c = Category(id: id, name: clean, symbol: symbol, colorHex: colorHex, kind: kind, builtIn: false, about: Ledger.oneLine(about))
         state.customCategories.append(c)
         return c
     }
@@ -176,6 +183,7 @@ struct Ledger {
         guard !clean.isEmpty, category(named: clean, except: c.id) == nil else { return false }
         var u = c
         u.name = clean
+        u.about = Ledger.oneLine(c.about)
         u.builtIn = false
         state.customCategories[i] = u
         return true
