@@ -1,4 +1,5 @@
-# Kubera: your own categories. The Categories screen and the new-category editor (nothing is saved).
+# Kubera: your own categories. The Categories screen, the new-category editor, and what icon and colour the editor
+# would pick for a few names and descriptions (the last ones need a look on the web). Nothing is saved.
 diag categories
 sleep 3
 snap categories 2
@@ -7,4 +8,14 @@ sleep 3
 snap category-new 2
 diag dismiss
 sleep 2
+diag suggestcategory?name=Pets
+sleep 2
+diag suggestcategory?name=Bruno&about=food%20and%20vet%20visits%20for%20our%20dog
+sleep 2
+diag suggestcategory?name=Lenskart
+sleep 12
+diag suggestcategory?name=Decathlon&about=things%20for%20cricket
+sleep 12
+diag suggestcategory?name=Nykaa
+sleep 12
 log 20

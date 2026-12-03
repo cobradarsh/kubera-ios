@@ -49,7 +49,7 @@ extension CoreTests {
         }
         let back = try? JSONDecoder().decode(LedgerState.self, from: (try? JSONEncoder().encode(l.state)) ?? Data())
         check(back?.customCategories.first?.about == "our dog", "saved with the data")
-        let old = #"{"customCategories":[{"id":"custom.x","name":"X","symbol":"tag.fill","colorHex":"#BDBDBD","kind":"expense","builtIn":false}]}"#
+        let old = ##"{"customCategories":[{"id":"custom.x","name":"X","symbol":"tag.fill","colorHex":"#BDBDBD","kind":"expense","builtIn":false}]}"##
         check((try? JSONDecoder().decode(LedgerState.self, from: Data(old.utf8)))?.customCategories.first?.about == nil, "an older file's category has none")
     }
 }
